@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>沃克环流 V13.0 (地质拟真版)</title>
+    <style>
+        /* === 1. 整体布局 === */
+        body { margin: 0; background-color: #0b0e14; color: #fff; font-family: "Microsoft YaHei", sans-serif; height: 100vh; display: flex; justify-content: center; align-items: center; overflow: hidden; }
+
+        #container {
+            position: relative;
+            width: 1000px;
+            height: 650px;
+            background: #0f172a;
+            border-radius: 12px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+            overflow: hidden;
+            border: 1px solid #334155;
+        }
+
+        canvas { display: block; width: 100%; height: 100%; }
+
+        /* === 2. 悬浮统计看板 (居中) === */
+        .stats-board {
+            position: absolute; 
+            top: 130px; left: 50%; transform: translateX(-50%);
+            width: 200px;
+            background: rgba(15, 23, 42, 0.7); backdrop-filter: blur(4px);
+            border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3); pointer-events: none; z-index: 5;
+        }
+        .stats-title { font-size: 14px; font-weight: bold; color: #94a3b8; padding-bottom: 8px; border-bottom: 1px dashed rgba(255,255,255,0.2); margin-bottom: 10px; text-align: center; }
+        .stat-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 12px; color: #cbd5e1; }
+        .stat-val { font-weight: bold; }
+        .val-normal { color: #fff; } .val-nina { color: #38bdf8; } .val-nino { color: #f43f5e; }
+
+        /* === 3. 底部控制条 === */
+        .control-bar {
+            position: absolute; bottom: 0; left: 0; width: 100%; height: 130px;
+            background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(10px); 
+            border-top: 1px solid rgba(255,255,255,0.1);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 10;
+        }
+
+        #wind-status {
+            font-size: 15px; font-weight: bold; color: #fff; margin-bottom: 10px;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+        }
+
+        .slider-wrapper { position: relative; width: 65%; }
+
+        input[type=range] {
+            width: 100%; cursor: pointer; height: 6px; background: #334155;
+            border-radius: 3px; outline: none; -webkit-appearance: none;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%;
+            background: #fff; cursor: pointer; border: 2px solid #334155;
+            box-shadow: 0 0 10px rgba(255,255,255,0.5); transition: transform 0.1s; margin-top: -9px;
+        }
+        input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+
+        .center-mark {
+            position: absolute; left: 50%; top: 25px; transform: translateX(-50%);
+            display: flex; flex-direction: column; align-items: center; pointer-events: none;
+        }
+        .mark-line { width: 2px; height: 8px; background: #94a3b8; margin-bottom: 2px; }
+        .mark-text { font-size: 12px; color: #94a3b8; font-weight: bold; }
+
+        .labels { display: flex; justify-content: space-between; margin-top: 15px; font-size: 13px; font-weight: bold; }
+        .label-left { color: #f43f5e; display: flex; flex-direction: column; align-items: flex-start; } 
+        .label-right { color: #38bdf8; display: flex; flex-direction: column; align-items: flex-end; }
+        .sub-label { font-size: 11px; opacity: 0.8; margin-top: 2px; }
+
+        /* 地名标签位置调整 */
+        .geo-label { position: absolute; bottom: 200px; color: rgba(255,255,255,0.8); font-weight: bold; font-size: 14px; pointer-events: none; z-index: 5; text-shadow: 0 2px 4px #000; }
+    </style>
+</head>
+<body>
+
+<div id="container">
+    <canvas id="canvas" width="1000" height="650"></canvas>
+    
+    <!-- 地名 (放在大陆板块上方) -->
+    <div class="geo-label" style="left: 20px;">印澳板块 (大陆架)</div>
+    <div class="geo-label" style="right: 20px;">南美板块 (安第斯山)</div>
+
+    <!-- 统计看板 -->
+    <div class="stats-board">
+        <div class="stats-title">气候监测</div>
+        <div class="stat-row"><span>状态:</span><span id="st-state" class="stat-val val-normal">正常年份</span></div>
+        <div class="stat-row"><span>环流:</span><span id="st-wind" class="stat-val val-normal">顺时针</span></div>
+        <div class="stat-row"><span>降雨:</span><span id="st-rain" class="stat-val">西太平洋</span></div>
+    </div>
+
+    <!-- 底部控制 -->
+    <div class="control-bar">
+        <div id="wind-status">当前状态：正常信风</div>
+        <div class="slider-wrapper">
+            <input type="range" id="slider" min="-100" max="100" value="0">
+            <div class="center-mark">
+                <div class="mark-line"></div>
+                <div class="mark-text">正常</div>
+            </div>
+            <div class="labels">
+                <div class="label-left">
+                    <span>◀ 厄尔尼诺</span>
+                    <span class="sub-label">信风减弱 / 逆转</span>
+                </div>
+                <div class="label-right">
+                    <span>拉尼娜 ▶</span>
+                    <span class="sub-label">信风显著增强</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const slider = document.getElementById('slider');
+    
+    const stState = document.getElementById('st-state');
+    const stWind = document.getElementById('st-wind');
+    const stRain = document.getElementById('st-rain');
+    const windStatus = document.getElementById('wind-status');
+
+    let config = { targetVal: 0, curVal: 0, particles: [] };
+
+    // 初始化粒子
+    for(let i=0; i<60; i++) {
+        config.particles.push({
+            distPercent: Math.random() * 100,
+            offset: Math.random() * 30 - 15 
+        });
+    }
+
+    slider.addEventListener('input', (e) => {
+        config.targetVal = parseInt(e.target.value);
+        updateUI(config.targetVal);
+    });
+
+    function updateUI(val) {
+        if (val < -30) {
+            stState.innerText = "厄尔尼诺"; stState.className = "stat-val val-nino";
+            stWind.innerText = "逆时针 (反常)"; stWind.className = "stat-val val-nino";
+            stRain.innerText = "东太平洋";
+            windStatus.innerText = "警告：信风严重减弱，环流逆转！"; windStatus.style.color = "#f43f5e";
+        } else if (val > 30) {
+            stState.innerText = "拉尼娜"; stState.className = "stat-val val-nina";
+            stWind.innerText = "强顺时针"; stWind.className = "stat-val val-nina";
+            stRain.innerText = "西太平洋";
+            windStatus.innerText = "注意：信风异常增强"; windStatus.style.color = "#38bdf8";
+        } else {
+            stState.innerText = "正常年份"; stState.className = "stat-val val-normal";
+            stWind.innerText = "顺时针"; stWind.className = "stat-val val-normal";
+            stRain.innerText = "西太平洋";
+            windStatus.innerText = val === 0 ? "当前状态：正常信风" : (val < 0 ? "状态：信风正在减弱..." : "状态：信风正在增强...");
+            windStatus.style.color = "#fff";
+        }
+    }
+
+    function animate() {
+        ctx.clearRect(0, 0, 1000, 650);
+        
+        config.curVal += (config.targetVal - config.curVal) * 0.08;
+        const val = config.curVal; 
+
+        // 1. 背景
+        const seaLevel = 450;
+        const bottomY = 650;
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, seaLevel);
+        skyGrad.addColorStop(0, "#1e293b"); skyGrad.addColorStop(1, "#475569");
+        ctx.fillStyle = skyGrad; ctx.fillRect(0, 0, 1000, seaLevel);
+        ctx.fillStyle = "#020617"; ctx.fillRect(0, seaLevel, 1000, 200);
+
+        // 2. 斜温层 (Warm Water)
+        const tilt = val; 
+        let leftDepth = 200 + (tilt > 0 ? tilt * 1.5 : tilt * 0.6); 
+        let rightDepth = 50 - (tilt < 0 ? tilt * 1.5 : 0);
+        
+        ctx.beginPath(); ctx.moveTo(0, seaLevel); ctx.lineTo(1000, seaLevel); ctx.lineTo(1000, seaLevel + rightDepth);
+        ctx.bezierCurveTo(500, seaLevel + rightDepth, 500, seaLevel + leftDepth, 0, seaLevel + leftDepth);
+        ctx.closePath();
+        const warmGrad = ctx.createLinearGradient(0, seaLevel, 0, 650);
+        warmGrad.addColorStop(0, "rgba(244, 63, 94, 0.7)"); warmGrad.addColorStop(1, "rgba(56, 189, 248, 0.1)");
+        ctx.fillStyle = warmGrad; ctx.fill();
+
+        // === 3. 地质拟真大陆板块 (New!) ===
+        ctx.fillStyle = "#334155"; // 板块颜色
+        
+        // --- 左侧：印澳板块 (Maritime Continent) ---
+        // 特征：露出海面的岛屿/山丘，水下有延伸的大陆架
+        ctx.beginPath();
+        ctx.moveTo(0, bottomY);    // 左下
+        ctx.lineTo(0, 400);        // 左上 (露出海面)
+        // 模拟起伏的地形
+        ctx.lineTo(30, 390);
+        ctx.lineTo(60, 410);
+        ctx.lineTo(100, 450);      // 海岸线 (海平面)
+        // 水下大陆架 (Continental Shelf)
+        ctx.lineTo(160, 470);      // 浅水区延伸
+        // 大陆坡 (Slope)
+        ctx.quadraticCurveTo(180, 500, 150, bottomY); // 陡降至深海
+        ctx.fill();
+
+        // --- 右侧：南美板块 (Andes & Trench) ---
+        // 特征：高耸的安第斯山，陡峭的海岸，深海沟
+        ctx.beginPath();
+        ctx.moveTo(1000, bottomY); // 右下
+        ctx.lineTo(1000, 320);     // 右上 (安第斯山高耸)
+        // 山坡
+        ctx.lineTo(950, 450);      // 海岸线
+        // 陡峭的大陆坡 (直接插入深海沟)
+        ctx.lineTo(900, bottomY);  
+        ctx.fill();
+
+        // 增加板块边缘的高光描边，增加立体感
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "rgba(255,255,255,0.2)";
+        
+        // 左侧描边
+        ctx.beginPath(); 
+        ctx.moveTo(0, 400); ctx.lineTo(30, 390); ctx.lineTo(60, 410); ctx.lineTo(100, 450); ctx.lineTo(160, 470); ctx.stroke();
+        
+        // 右侧描边
+        ctx.beginPath(); 
+        ctx.moveTo(1000, 320); ctx.lineTo(950, 450); ctx.lineTo(900, bottomY); ctx.stroke();
+
+
+        // === 4. 沃克环流逻辑 (保持 V12 修复后的正确逻辑) ===
+        let t = 0; if(val < 0) t = Math.abs(val) / 100;
+        let laNinaShift = (val > 0) ? (val/100)*50 : 0;
+
+        let lowX = 150 - laNinaShift + (t * 700);
+        let highX = 850 - laNinaShift - (t * 700);
+
+        drawWeather(ctx, lowX, 150, true);
+        ctx.fillStyle = "#fff"; ctx.font = "bold 24px Arial"; ctx.textAlign="center";
+        ctx.fillText("L", lowX, 350); ctx.fillText("H", highX, 350);
+
+        let speed = 0.5;
+        if (val > 0) {
+            speed = 0.5 + (val/100) * 0.5;
+        } else {
+            // 保持正数速度，依靠坐标互换实现逆时针
+            let absV = Math.abs(val);
+            if(absV < 50) speed = 0.5 - (absV/50) * 0.4;
+            else speed = 0.1 + ((absV-50)/50) * 0.2; 
+        }
+
+        const ty = 100; const by = 380; 
+        ctx.strokeStyle = "rgba(255,255,255,0.15)";
+        ctx.setLineDash([10, 10]); ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(lowX, by); ctx.lineTo(lowX, ty); ctx.lineTo(highX, ty); 
+        ctx.lineTo(highX, by); ctx.lineTo(lowX, by);
+        ctx.stroke(); ctx.setLineDash([]);
+
+        ctx.fillStyle = "#fbbf24"; 
+        config.particles.forEach(p => {
+            p.distPercent += speed;
+            if(p.distPercent > 100) p.distPercent -= 100;
+
+            let pos = p.distPercent;
+            let px, py, angle;
+            
+            if (pos < 25) { // 上升
+                let r = pos / 25;
+                px = lowX + p.offset; py = by - (by-ty) * r; angle = -Math.PI / 2; 
+            } else if (pos < 50) { // 顶层
+                let r = (pos - 25) / 25;
+                px = lowX + (highX-lowX) * r; py = ty + p.offset; angle = (highX > lowX) ? 0 : Math.PI; 
+            } else if (pos < 75) { // 下沉
+                let r = (pos - 50) / 25;
+                px = highX + p.offset; py = ty + (by-ty) * r; angle = Math.PI / 2; 
+            } else { // 底层
+                let r = (pos - 75) / 25;
+                px = highX - (highX-lowX) * r; py = by + p.offset; angle = (highX > lowX) ? Math.PI : 0; 
+            }
+
+            drawArrow(ctx, px, py, angle);
+        });
+
+        requestAnimationFrame(animate);
+    }
+
+    function drawWeather(ctx, x, y, isRaining) {
+        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        ctx.beginPath();
+        ctx.arc(x, y, 30, 0, Math.PI*2); ctx.arc(x+30, y+10, 35, 0, Math.PI*2); ctx.arc(x-30, y+10, 30, 0, Math.PI*2);
+        ctx.fill();
+        if (isRaining) {
+            ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 2; ctx.beginPath();
+            for(let i=0; i<4; i++) {
+                let rx = x - 20 + i*15; ctx.moveTo(rx, y+40); ctx.lineTo(rx, y+200);
+            }
+            ctx.stroke();
+        }
+    }
+
+    function drawArrow(ctx, x, y, angle) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.fillStyle = "#fbbf24";
+        ctx.beginPath();
+        ctx.moveTo(6, 0); ctx.lineTo(-4, 4); ctx.lineTo(-4, -4);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    animate();
+    updateUI(0);
+
+</script>
+</body>
+</html>
